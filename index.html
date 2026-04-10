@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Senior Portfolio | Asset Vault</title>
+    <style>
+        :root { --accent: #00d2ff; --bg: #050505; --glass: rgba(255, 255, 255, 0.15); }
+        body { margin: 0; background: var(--bg); font-family: 'Segoe UI', sans-serif; color: white; overflow: hidden; }
+        
+        #feed { height: 100vh; overflow-y: scroll; snap-type: y mandatory; scroll-behavior: smooth; }
+        .slide { height: 100vh; snap-align: start; position: relative; display: flex; align-items: center; justify-content: center; background: #000; }
+        .media-content { width: 100%; height: 100%; object-fit: contain; }
+
+        header { position: fixed; top: 0; width: 100%; padding: 20px; z-index: 10; background: linear-gradient(to bottom, rgba(0,0,0,0.9), transparent); display: flex; justify-content: space-between; align-items: center; box-sizing: border-box; }
+        .brand { font-weight: bold; letter-spacing: 2px; color: var(--accent); text-shadow: 0 0 10px rgba(0,210,255,0.5); }
+
+        .controls { position: absolute; right: 15px; bottom: 120px; display: flex; flex-direction: column; gap: 20px; align-items: center; }
+        .btn { background: var(--glass); border: 1px solid rgba(255,255,255,0.2); width: 50px; height: 50px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; backdrop-filter: blur(15px); transition: 0.3s; }
+        .btn:hover { background: var(--accent); color: black; transform: scale(1.1); }
+        .count { font-size: 10px; font-weight: bold; margin-top: 2px; }
+
+        #upload-zone { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 100; }
+        .upload-btn { background: var(--accent); color: black; padding: 14px 30px; border-radius: 50px; font-weight: bold; cursor: pointer; border: none; box-shadow: 0 0 20px rgba(0,210,255,0.4); }
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="brand">SENIOR REEL</div>
+        <div id="db-status" style="font-size: 10px; color: #0f0;">DB CONNECTED</div>
+    </header>
+
+    <div id="upload-zone">
+        <label for="fileInput" class="upload-btn">UPLOAD CLINICAL ASSET</label>
+        <input type="file" id="fileInput" accept="image/*,video/*">
+    </div>
+
+    <div id="feed">
+        <div class="slide"><h1>No assets found.<br><small style="font-size: 14px; opacity: 0.5;">Upload a video or image to start.</small></h1></div>
+    </div>
+
+<script>
+    let db;
+    const request = indexedDB.open("SeniorPortfolioDB", 1);
+
+    // 1. DATABASE INITIALIZATION
+    request.onupgradeneeded = (e) => {
+        db = e.target.result;
+        db.createObjectStore("assets", { keyPath: "id", autoIncrement: true });
+    };
+
+    request.onsuccess = (e) => {
+        db = e.target.result;
+        loadAssets();
+    };
+
+    // 2. FILE UPLOAD LOGIC
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            const tx = db.transaction("assets", "readwrite");
+            tx.objectStore("assets").add({
+                type: file.type,
+                data: event.target.result,
+                likes: 0,
+                name: file.name
+            });
+            tx.oncomplete = loadAssets;
+        };
+        reader.readAsDataURL(file);
+    });
+
+    // 3. RENDER FEED
+    function loadAssets() {
+        const tx = db.transaction("assets", "readonly");
+        const store = tx.objectStore("assets");
+        const request = store.getAll();
+
+        request.onsuccess = () => {
+            const data = request.result.reverse(); // Newest first
+            const feed = document.getElementById('feed');
+            feed.innerHTML = '';
+
+            data.forEach((asset) => {
+                const slide = document.createElement('div');
+                slide.className = 'slide';
+                
+                const mediaTag = asset.type.startsWith('video') 
+                    ? `<video src="${asset.data}" class="media-content" loop controls playsinline></video>`
+                    : `<img src="${asset.data}" class="media-content">`;
+
+                slide.innerHTML = `
+                    ${mediaTag}
+                    <div class="controls">
+                        <div class="btn" onclick="addLike(${asset.id})">❤️<div class="count">${asset.likes}</div></div>
+                        <div class="btn" onclick="deleteItem(${asset.id})">🗑️</div>
+                    </div>
+                `;
+                feed.appendChild(slide);
+            });
+        };
+    }
+
+    // 4. INTERACTION LOGIC
+    function addLike(id) {
+        const tx = db.transaction("assets", "readwrite");
+        const store = tx.objectStore("assets");
+        store.get(id).onsuccess = (e) => {
+            const data = e.target.result;
+            data.likes++;
+            store.put(data);
+            loadAssets();
+        };
+    }
+
+    function deleteItem(id) {
+        if(confirm("Permanently delete this clinical asset?")) {
+            const tx = db.transaction("assets", "readwrite");
+            tx.objectStore("assets").delete(id);
+            tx.oncomplete = loadAssets;
+        }
+    }
+</script>
+</body>
+</html>
